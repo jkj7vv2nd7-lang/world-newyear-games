@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const root=path.resolve(import.meta.dirname,'..');
+const server=http.createServer((req,res)=>{let p=req.url.split('?')[0]; if(p==='/')p='/index.html'; fs.readFile(path.join(root,p),(e,d)=>{res.writeHead(e?404:200);res.end(d)})});
+await new Promise(r=>server.listen(0,r)); const port=server.address().port;
+const b=await chromium.launch({executablePath:'/home/hatch/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',args:['--no-sandbox']});
+const page=await b.newPage({viewport:{width:390,height:844}});
+await page.goto(`http://127.0.0.1:${port}/`); await page.waitForTimeout(800);
+console.log(await page.evaluate(()=>{const out=[];document.querySelectorAll('*').forEach(e=>{const r=e.getBoundingClientRect();if(r.right>391||r.left<-1)out.push([e.tagName,e.id,e.className.toString().slice(0,80),Math.round(r.left),Math.round(r.right)])});return out.slice(0,30)}));
+await b.close();server.close();

@@ -1,0 +1,33 @@
+import { chromium } from 'playwright-core';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+const root = process.argv[2] || path.resolve(import.meta.dirname, '..');
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.split('?')[0]); if(p==='/')p='/index.html'; const f=path.join(root,p); fs.readFile(f,(e,d)=>{if(e){res.writeHead(404);res.end()}else{res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});res.end(d)}})});
+await new Promise(r=>server.listen(0,r));
+const port=server.address().port;
+const exe=process.env.CHROME||'/home/hatch/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
+const browser=await chromium.launch({executablePath:exe,args:['--no-sandbox']});
+let pass=0,fail=0; const ok=(n,c)=>{console.log((c?'PASS ':'FAIL ')+n); c?pass++:fail++};
+for(const vp of [{name:'pc',width:1280,height:900},{name:'phone',width:390,height:844}]){
+  const ctx=await browser.newContext({viewport:vp,hasTouch:vp.name==='phone',isMobile:vp.name==='phone'});
+  const page=await ctx.newPage();
+  const errors=[],external=[];
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('request',r=>{const u=r.url(); if(!u.startsWith(`http://127.0.0.1:${port}`)&&!u.startsWith('data:')&&!u.startsWith('blob:'))external.push(u)});
+  await page.goto(`http://127.0.0.1:${port}/`,{waitUntil:'load'});
+  await page.waitForTimeout(1200);
+  ok(vp.name+' title', (await page.title()).includes('新年あそび博'));
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+  ok(vp.name+' no h-overflow',!overflow);
+  await page.screenshot({path:`/tmp/nyg-${vp.name}-top.png`});
+  console.log(vp.name,'errors',errors.slice(0,5),'external',external.slice(0,5));
+  ok(vp.name+' console errors 0',errors.length===0);
+  ok(vp.name+' external 0',external.length===0);
+  await ctx.close();
+}
+await browser.close(); server.close();
+console.log(`TOTAL ${pass} pass ${fail} fail`);
+process.exit(fail?1:0);
